@@ -40,6 +40,7 @@ import io.trino.metastore.Database;
 import io.trino.metastore.HiveBasicStatistics;
 import io.trino.metastore.HiveBucketProperty;
 import io.trino.metastore.HiveColumnStatistics;
+import io.trino.metastore.HiveMetastore;
 import io.trino.metastore.HivePartition;
 import io.trino.metastore.HivePrincipal;
 import io.trino.metastore.HiveType;
@@ -164,6 +165,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
@@ -219,6 +221,7 @@ import static io.trino.plugin.hive.HiveSessionProperties.isBucketExecutionEnable
 import static io.trino.plugin.hive.HiveSessionProperties.isCollectColumnStatisticsOnWrite;
 import static io.trino.plugin.hive.HiveSessionProperties.isCreateEmptyBucketFiles;
 import static io.trino.plugin.hive.HiveSessionProperties.isDelegateTransactionalManagedTableLocationToMetastore;
+import static io.trino.plugin.hive.HiveSessionProperties.isHiveViewsLegacyTranslation;
 import static io.trino.plugin.hive.HiveSessionProperties.isNonTransactionalOptimizeEnabled;
 import static io.trino.plugin.hive.HiveSessionProperties.isOptimizedMismatchedBucketCount;
 import static io.trino.plugin.hive.HiveSessionProperties.isParallelPartitionedBucketedWrites;
@@ -432,6 +435,7 @@ public class HiveMetadata
     private final long maxPartitionDropsPerQuery;
     private final HiveTimestampPrecision hiveViewsTimestampPrecision;
     private final Executor metadataFetchingExecutor;
+    private final Function<String, HiveMetastore> coralMetastoreProvider;
 
     public HiveMetadata(
             CatalogName catalogName,
@@ -459,7 +463,8 @@ public class HiveMetadata
             boolean allowTableRename,
             long maxPartitionDropsPerQuery,
             HiveTimestampPrecision hiveViewsTimestampPrecision,
-            Executor metadataFetchingExecutor)
+            Executor metadataFetchingExecutor,
+            Function<String, HiveMetastore> coralMetastoreProvider)
     {
         this.catalogName = requireNonNull(catalogName, "catalogName is null");
         this.metastore = requireNonNull(metastore, "metastore is null");
@@ -487,6 +492,7 @@ public class HiveMetadata
         this.maxPartitionDropsPerQuery = maxPartitionDropsPerQuery;
         this.hiveViewsTimestampPrecision = requireNonNull(hiveViewsTimestampPrecision, "hiveViewsTimestampPrecision is null");
         this.metadataFetchingExecutor = requireNonNull(metadataFetchingExecutor, "metadataFetchingExecutor is null");
+        this.coralMetastoreProvider = requireNonNull(coralMetastoreProvider, "coralMetastoreProvider is null");
     }
 
     @Override
@@ -2966,6 +2972,15 @@ public class HiveMetadata
         return toConnectorViewDefinition(session, viewName, metastore.getTable(viewName.getSchemaName(), viewName.getTableName()));
     }
 
+    // DEFINER views are translated with the owner's metastore access, like the legacy translation that needs no metastore calls
+    private HiveMetastore coralMetastore(ConnectorSession session, Table view)
+    {
+        if (isHiveView(view) && !isHiveViewsLegacyTranslation(session) && !hiveViewsRunAsInvoker && view.getOwner().isPresent()) {
+            return coralMetastoreProvider.apply(view.getOwner().get());
+        }
+        return coralMetastoreProvider.apply(session.getIdentity().getUser());
+    }
+
     private Optional<ConnectorViewDefinition> toConnectorViewDefinition(ConnectorSession session, SchemaTableName viewName, Optional<Table> table)
     {
         return table
@@ -2984,7 +2999,7 @@ public class HiveMetadata
                         return Optional.empty();
                     }
 
-                    ConnectorViewDefinition definition = createViewReader(metastore, session, view, typeManager, this::redirectTable, metadataProvider, hiveViewsRunAsInvoker, hiveViewsTimestampPrecision)
+                    ConnectorViewDefinition definition = createViewReader(coralMetastore(session, view), session, view, typeManager, this::redirectTable, metadataProvider, hiveViewsRunAsInvoker, hiveViewsTimestampPrecision)
                             .decodeViewData(view.getViewOriginalText(), view, catalogName);
                     // use owner field from table metadata if it exists
                     if (view.getOwner().isPresent() && !definition.isRunAsInvoker()) {

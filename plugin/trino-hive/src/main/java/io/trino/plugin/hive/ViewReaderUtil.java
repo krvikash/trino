@@ -20,10 +20,10 @@ import com.linkedin.coral.trino.rel2trino.RelToTrinoConverter;
 import io.airlift.json.JsonCodec;
 import io.airlift.json.JsonCodecFactory;
 import io.trino.metastore.Column;
+import io.trino.metastore.HiveMetastore;
 import io.trino.metastore.Table;
 import io.trino.metastore.TableInfo;
 import io.trino.plugin.hive.metastore.CoralSemiTransactionalHiveMSCAdapter;
-import io.trino.plugin.hive.metastore.SemiTransactionalHiveMetastore;
 import io.trino.spi.TrinoException;
 import io.trino.spi.catalog.CatalogName;
 import io.trino.spi.connector.CatalogSchemaTableName;
@@ -75,7 +75,7 @@ public final class ViewReaderUtil
     }
 
     public static ViewReader createViewReader(
-            SemiTransactionalHiveMetastore metastore,
+            HiveMetastore metastore,
             ConnectorSession session,
             Table table,
             TypeManager typeManager,

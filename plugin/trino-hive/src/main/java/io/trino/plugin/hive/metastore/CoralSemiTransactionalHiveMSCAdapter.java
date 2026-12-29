@@ -19,6 +19,7 @@ import io.trino.hive.thrift.metastore.FieldSchema;
 import io.trino.hive.thrift.metastore.SerDeInfo;
 import io.trino.hive.thrift.metastore.StorageDescriptor;
 import io.trino.hive.thrift.metastore.Table;
+import io.trino.metastore.HiveMetastore;
 import io.trino.plugin.hive.CoralTableRedirectionResolver;
 import io.trino.spi.connector.SchemaTableName;
 
@@ -30,18 +31,18 @@ import static io.trino.plugin.hive.metastore.thrift.ThriftMetastoreUtil.toMetast
 import static java.util.Objects.requireNonNull;
 
 /**
- * Class to adapt Trino's {@link SemiTransactionalHiveMetastore} to Coral's
+ * Class to adapt Trino's {@link HiveMetastore} to Coral's
  * {@link HiveMetastoreClient}. This allows reuse of the hive metastore instantiated by
  * Trino, based on configuration, inside Coral.
  */
 public class CoralSemiTransactionalHiveMSCAdapter
         implements HiveMetastoreClient
 {
-    private final SemiTransactionalHiveMetastore delegate;
+    private final HiveMetastore delegate;
     private final CoralTableRedirectionResolver tableRedirection;
 
     public CoralSemiTransactionalHiveMSCAdapter(
-            SemiTransactionalHiveMetastore coralHiveMetastoreClient,
+            HiveMetastore coralHiveMetastoreClient,
             CoralTableRedirectionResolver tableRedirection)
     {
         this.delegate = requireNonNull(coralHiveMetastoreClient, "coralHiveMetastoreClient is null");

@@ -33,11 +33,14 @@ import io.trino.spi.connector.MetadataProvider;
 import io.trino.spi.security.ConnectorIdentity;
 import io.trino.spi.type.TypeManager;
 
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.function.Function;
 
 import static com.google.common.util.concurrent.MoreExecutors.directExecutor;
 import static io.trino.metastore.cache.CachingHiveMetastore.createPerTransactionCache;
@@ -236,6 +239,14 @@ public class HiveMetadataFactory
     {
         HiveMetastore hiveMetastore = createPerTransactionCache(metastoreFactory.createMetastore(Optional.of(identity)), perTransactionCacheMaximumSize);
 
+        Map<String, HiveMetastore> userMetastores = new ConcurrentHashMap<>();
+        Function<String, HiveMetastore> coralMetastoreProvider = user -> userMetastores.computeIfAbsent(user, _ -> {
+            if (!metastoreFactory.isImpersonationEnabled() || user.equals(identity.getUser())) {
+                return hiveMetastore;
+            }
+            return createPerTransactionCache(metastoreFactory.createMetastore(Optional.of(ConnectorIdentity.ofUser(user))), perTransactionCacheMaximumSize);
+        });
+
         DirectoryLister directoryLister = transactionScopeCachingDirectoryListerFactory.get(this.directoryLister);
         SemiTransactionalHiveMetastore metastore = new SemiTransactionalHiveMetastore(
                 typeManager,
@@ -279,6 +290,7 @@ public class HiveMetadataFactory
                 allowTableRename,
                 maxPartitionDropsPerQuery,
                 hiveViewsTimestampPrecision,
-                metadataFetchingExecutor);
+                metadataFetchingExecutor,
+                coralMetastoreProvider);
     }
 }
